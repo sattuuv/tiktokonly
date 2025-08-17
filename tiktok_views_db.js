@@ -87,7 +87,7 @@ CREATE TABLE IF NOT EXISTS views_history (
 `);
 
 // Guild settings
-const getGuildSettings = db.prepare(`SELECT * FROM guild_settings WHERE guild_id = ?`);
+const getGuildSettingsStmt = db.prepare(`SELECT * FROM guild_settings WHERE guild_id = ?`);
 const upsertGuildSettings = db.prepare(`
 INSERT INTO guild_settings (guild_id, rpm, verified_role_id, leaderboard_channel_id, video_mod_channel_id, progress_channel_id)
 VALUES (@guild_id, COALESCE(@rpm,0), @verified_role_id, @leaderboard_channel_id, @video_mod_channel_id, @progress_channel_id)
@@ -99,7 +99,10 @@ ON CONFLICT(guild_id) DO UPDATE SET
   progress_channel_id=COALESCE(@progress_channel_id, guild_settings.progress_channel_id)
 `);
 const setRPMStmt = db.prepare(`UPDATE guild_settings SET rpm = ? WHERE guild_id = ?`);
-const ensureGuildSettings = (guild_id) => upsertGuildSettings.run({ guild_id });
+
+// Important: ensure row without requiring any "rpm" param
+const ensureRowStmt = db.prepare(`INSERT OR IGNORE INTO guild_settings (guild_id, rpm) VALUES (?, 0)`);
+const ensureGuildSettings = (guild_id) => ensureRowStmt.run(guild_id);
 
 // Verification sessions
 const createVerifSessionStmt = db.prepare(`
@@ -175,7 +178,7 @@ const userTotalsForCampaignStmt = db.prepare(`
 SELECT v.discord_user_id AS user_id,
        COUNT(*) AS video_count,
        SUM(v.latest_view_count) AS total_views,
-       SUM(MAX(v.latest_view_count - v.first_view_count, 0)) AS total_gained -- keeps non-negative
+       SUM(CASE WHEN (v.latest_view_count - v.first_view_count) > 0 THEN (v.latest_view_count - v.first_view_count) ELSE 0 END) AS total_gained
 FROM videos v
 JOIN campaigns c ON c.guild_id = v.guild_id AND c.completed_at IS NULL
 WHERE v.guild_id = ?
@@ -189,7 +192,7 @@ const userTotalsAllTimeStmt = db.prepare(`
 SELECT v.discord_user_id AS user_id,
        COUNT(*) AS video_count,
        SUM(v.latest_view_count) AS total_views,
-       SUM(MAX(v.latest_view_count - v.first_view_count, 0)) AS total_gained
+       SUM(CASE WHEN (v.latest_view_count - v.first_view_count) > 0 THEN (v.latest_view_count - v.first_view_count) ELSE 0 END) AS total_gained
 FROM videos v
 WHERE v.guild_id = ?
   AND v.status = 'active'
@@ -218,7 +221,7 @@ function now() { return Date.now(); }
 module.exports = {
   // Guild settings
   ensureGuildSettings,
-  getGuildSettings: (guild_id) => (ensureGuildSettings(guild_id), getGuildSettings.get(guild_id)),
+  getGuildSettings: (guild_id) => (ensureGuildSettings(guild_id), getGuildSettingsStmt.get(guild_id)),
   setRPM: (guild_id, rpm) => (ensureGuildSettings(guild_id), setRPMStmt.run(rpm, guild_id)),
   setVerifiedRoleId: (guild_id, role_id) => upsertGuildSettings.run({ guild_id, verified_role_id: role_id }),
   setLeaderboardChannelId: (guild_id, channel_id) => upsertGuildSettings.run({ guild_id, leaderboard_channel_id: channel_id }),
