@@ -1,8 +1,7 @@
 require('dotenv').config();
-const { Client, GatewayIntentBits, PermissionFlagsBits, Partials } = require('discord.js');
+const { Client, GatewayIntentBits, PermissionFlagsBits, Partials, MessageFlags } = require('discord.js');
 const cron = require('node-cron');
-const tiktok = require('./tiktok_views_handler');
-const db = require('./db');
+const tiktok = require('./tiktok_verification');
 
 const client = new Client({
   intents: [
@@ -19,6 +18,27 @@ const client = new Client({
 // Helper to check admin
 function isAdmin(member) {
   return member.permissions.has(PermissionFlagsBits.Administrator);
+}
+
+// Small helper to run commands safely with logging
+async function runCmd(name, interaction, handler) {
+  const user = `${interaction.user.tag} (${interaction.user.id})`;
+  const guild = interaction.guild ? `${interaction.guild.name} (${interaction.guildId})` : 'DM';
+  const started = Date.now();
+  console.log(`[CMD] /${name} by ${user} in ${guild}`);
+  try {
+    await handler();
+    console.log(`[CMD OK] /${name} in ${Date.now() - started}ms`);
+  } catch (err) {
+    console.error(`[CMD ERR] /${name} by ${user}`, err);
+    try {
+      if (interaction.deferred || interaction.replied) {
+        await interaction.editReply('Something went wrong. Please try again.');
+      } else {
+        await interaction.reply({ content: 'Something went wrong. Please try again.', flags: MessageFlags.Ephemeral });
+      }
+    } catch (_) {}
+  }
 }
 
 // Register slash commands
@@ -126,39 +146,44 @@ client.on('interactionCreate', async interaction => {
   const { commandName, member } = interaction;
 
   if (commandName === 'verify') {
-    await tiktok.handleVerify(interaction);
+    await runCmd('verify', interaction, () => tiktok.handleVerify(interaction));
   }
   else if (commandName === 'submit') {
-    // Block if campaign completed
-    await tiktok.handleSubmit(interaction);
+    await runCmd('submit', interaction, () => tiktok.handleSubmit(interaction));
   }
   else if (commandName === 'stats') {
-    await tiktok.handleStats(interaction);
+    await runCmd('stats', interaction, () => tiktok.handleStats(interaction));
   }
   else if (commandName === 'leaderboard') {
-    await tiktok.handleLeaderboard(interaction);
+    await runCmd('leaderboard', interaction, () => tiktok.handleLeaderboard(interaction));
   }
   else if (commandName === 'rpm') {
-    const sub = interaction.options.getSubcommand();
-    if (sub === 'set' && !isAdmin(member)) {
-      await interaction.reply({ content: '❌ Only administrators can use this subcommand.', ephemeral: true });
-      return;
-    }
-    await tiktok.handleRPM(interaction);
+    await runCmd('rpm', interaction, async () => {
+      const sub = interaction.options.getSubcommand();
+      if (sub === 'set' && !isAdmin(member)) {
+        await interaction.reply({ content: '❌ Only administrators can use this subcommand.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+      await tiktok.handleRPM(interaction);
+    });
   }
   else if (commandName === 'progress_bar') {
-    if (!isAdmin(member)) {
-      await interaction.reply({ content: '❌ Only administrators can use this command.', ephemeral: true });
-      return;
-    }
-    await tiktok.handleProgressBar(interaction);
+    await runCmd('progress_bar', interaction, async () => {
+      if (!isAdmin(member)) {
+        await interaction.reply({ content: '❌ Only administrators can use this command.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+      await tiktok.handleProgressBar(interaction);
+    });
   }
   else if (commandName === 'reset') {
-    if (!isAdmin(member)) {
-      await interaction.reply({ content: '❌ Only administrators can use this command.', ephemeral: true });
-      return;
-    }
-    await tiktok.handleReset(interaction);
+    await runCmd('reset', interaction, async () => {
+      if (!isAdmin(member)) {
+        await interaction.reply({ content: '❌ Only administrators can use this command.', flags: MessageFlags.Ephemeral });
+        return;
+      }
+      await tiktok.handleReset(interaction);
+    });
   }
 });
 
