@@ -1,0 +1,18 @@
+{
+  "name": "discord-tiktok-bot",
+  "version": "1.0.0",
+  "description": "TikTok verification, submission, stats, leaderboard, and progress bot",
+  "main": "index.js",
+  "type": "commonjs",
+  "scripts": {
+    "start": "node index.js",
+    "dev": "node discord_views_handler.js"
+  },
+  "dependencies": {
+    "axios": "^1.7.7",
+    "better-sqlite3": "^9.6.0",
+    "discord.js": "^14.15.3",
+    "dotenv": "^16.4.5",
+    "node-cron": "^3.0.3"
+  }
+}
