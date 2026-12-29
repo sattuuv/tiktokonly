@@ -127,9 +127,16 @@ function init(_client) {
 // Helpers
 function delay(ms) { return new Promise(res => setTimeout(res, ms)); }
 
+const TIKTOK_HOSTS = new Set(['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com']);
+function tiktokHostOk(url) {
+  try { return TIKTOK_HOSTS.has(new URL(url).hostname.toLowerCase()); } catch { return false; }
+}
 async function resolveTikTokUrl(url, depth = 0) {
   if (depth > MAX_TIKTOK_REDIRECTS) return url;
-  if (/tiktok\.com\/t\/|vm\.tiktok\.com\/|vt\.tiktok\.com\//.test(url)) {
+  // Host must really be TikTok: the old unanchored regex made the bot
+  // HEAD-request attacker hosts like evil.example/vm.tiktok.com/x (SSRF),
+  // and followed redirect Locations to any host.
+  if (tiktokHostOk(url) && /\/(t\/|video\/|@)/.test(new URL(url).pathname)) {
     try {
       let resp;
       try {
@@ -139,7 +146,7 @@ async function resolveTikTokUrl(url, depth = 0) {
         else throw err;
       }
       const loc = resp.headers?.location;
-      if (loc) return resolveTikTokUrl(loc, depth + 1);
+      if (loc && tiktokHostOk(new URL(loc, url).href)) return resolveTikTokUrl(new URL(loc, url).href, depth + 1);
       return url;
     } catch {
       return url;
@@ -149,7 +156,8 @@ async function resolveTikTokUrl(url, depth = 0) {
 }
 
 function extractVideoId(url) {
-  const m = url.match(/\/video\/(\d+)/);
+  if (!tiktokHostOk(url)) return null;
+  const m = new URL(url).pathname.match(/\/video\/(\d+)/);
   return m ? m[1] : null;
 }
 
@@ -157,8 +165,12 @@ function normalizeUsername(input) {
   if (!input) return null;
   let u = input.trim();
   // URLs like https://www.tiktok.com/@username or m.tiktok.com
-  const m = u.match(/tiktok\.com\/@([^/?#]+)/i);
-  if (m) u = m[1];
+  if (/^https?:\/\//i.test(u)) {
+    if (!tiktokHostOk(u)) return null;
+    const m = new URL(u).pathname.match(/^\/@([^/?#]+)/);
+    if (!m) return null;
+    u = decodeURIComponent(m[1]);
+  }
   u = u.replace(/^@/, '').trim();
   return u.toLowerCase();
 }
